@@ -1,0 +1,88 @@
+name: Build Full-Body DTS Dolby Senary v52 MAX APK (~180MB)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Auto-Extract ZIP if Uploaded Directly
+      run: |
+        for z in *.zip; do
+          if [ -f "$z" ]; then
+            echo "Extracting $z..."
+            unzip -o -q "$z"
+          fi
+        done
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: '8.5'
+
+    - name: Verify Extracted Repository (~118MB) & Build Debug APK
+      run: |
+        SETTINGS_FILE=$(find . -maxdepth 3 -name "settings.gradle" | head -n 1)
+        if [ -z "$SETTINGS_FILE" ]; then
+          echo "ERROR: settings.gradle not found!"
+          find . -maxdepth 3
+          exit 1
+        fi
+        PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+        echo "Building Full-Body DTS Dolby Senary v52 MAX in: $PROJECT_DIR"
+        cd "$PROJECT_DIR"
+        du -sh .
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+        gradle assembleDebug --no-daemon --stacktrace
+
+    - name: Collect, Verify (~180MB Target) & Checksum APK
+      run: |
+        mkdir -p out_apk
+        APK_PATH=$(find . -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+        if [ -z "$APK_PATH" ]; then
+          echo "ERROR: APK not generated!"
+          exit 1
+        fi
+        cp "$APK_PATH" "out_apk/Full-Body-DTS-Dolby-Senary-v52-MAX.apk"
+        unzip -t "out_apk/Full-Body-DTS-Dolby-Senary-v52-MAX.apk" > /dev/null
+        sha256sum "out_apk/Full-Body-DTS-Dolby-Senary-v52-MAX.apk" | tee "out_apk/SHA256SUMS.txt"
+        ls -lh out_apk/
+
+    - name: Publish Direct Install-Ready ~180MB APK to GitHub Releases
+      if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        TAG="v52.0-build-${{ github.run_number }}"
+        gh release create "$TAG" \
+          "out_apk/Full-Body-DTS-Dolby-Senary-v52-MAX.apk" \
+          "out_apk/SHA256SUMS.txt" \
+          --title "Full-Body DTS Dolby Senary v52 MAX ($TAG)" \
+          --notes "Direct ~180MB install-ready APK by @new200013 (Zero-Pump Open Stage Mastering Fix!)." || true
+
+    - name: Upload v52 MAX APK Artifact (Store Mode)
+      uses: actions/upload-artifact@v4
+      with:
+        name: Full-Body-DTS-Dolby-Senary-v52-MAX-APK
+        path: out_apk/*
+        compression-level: 0
+        retention-days: 30
